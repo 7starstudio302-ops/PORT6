@@ -1,0 +1,12 @@
+{
+  "version": "1.0.0",
+  "targetPlatform": "Windows 10/11 x64",
+  "defaultVramProfile": "AUTO",
+  "ultraLowVram": false,
+  "preferredGraphicsBackend": "DX12",
+  "preferredUpscaling": "DRS",
+  "targetFpsRange": "25-30",
+  "autosaveIntervalSeconds": 180,
+  "maxBackupGenerations": 6,
+  "saveDirectory": "%LOCALAPPDATA%\\GTA6-PC\\Saves"
+}

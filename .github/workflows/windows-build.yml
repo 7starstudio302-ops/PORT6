@@ -1,0 +1,102 @@
+name: GTA6-PC Windows x64 Build & Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: 1. Checkout source repository
+        uses: actions/checkout@v4
+
+      - name: 2. Install .NET 8 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: 3. Setup MSVC x64 Developer Environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: 4. Install Inno Setup 6
+        shell: pwsh
+        run: choco install innosetup --yes --no-progress
+
+      - name: 5. Verify CMake, .NET 8, and Inno Setup
+        shell: pwsh
+        run: |
+          cmake --version
+          dotnet --version
+          Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+
+      - name: 6. Build native C++20 DLL, .NET 8 WPF EXE, run tests & package artifacts
+        shell: pwsh
+        run: ./build-windows.ps1 -Configuration Release
+
+      - name: 7. Test silent installation, installed --self-test, and uninstallation
+        shell: pwsh
+        run: |
+          $testDir = Join-Path $env:TEMP "gta6pc_clean_install"
+          if (Test-Path $testDir) { Remove-Item $testDir -Recurse -Force }
+          $setup = "dist-windows/release/GTA6-PC-Setup.exe"
+          $inst = Start-Process -FilePath $setup -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES /DIR=`"$testDir`"" -Wait -PassThru
+          if ($inst.ExitCode -ne 0) { throw "Installer failed with exit code $($inst.ExitCode)" }
+          if (-not (Test-Path "$testDir\GTA6-PC.exe")) { throw "Installed GTA6-PC.exe missing!" }
+          if (-not (Test-Path "$testDir\gta6pc_engine.dll")) { throw "Installed gta6pc_engine.dll missing!" }
+
+          $logFile = Join-Path $env:TEMP "gta6pc-selftest.log"
+          if (Test-Path $logFile) { Remove-Item $logFile -Force }
+          $app = Start-Process -FilePath "$testDir\GTA6-PC.exe" -ArgumentList "--self-test" -Wait -PassThru -NoNewWindow
+          if (Test-Path $logFile) { Get-Content $logFile }
+          if ($app.ExitCode -ne 0) { throw "Installed GTA6-PC.exe --self-test failed ($($app.ExitCode))" }
+
+          $uninst = Start-Process -FilePath "$testDir\unins000.exe" -ArgumentList "/VERYSILENT /NORESTART /SUPPRESSMSGBOXES" -Wait -PassThru
+          if ($uninst.ExitCode -ne 0) { throw "Uninstaller failed with exit code $($uninst.ExitCode)" }
+          Write-Host "Clean install, self-test, and uninstall checks PASSED."
+
+      - name: 8. Verify exact required release files and SHA-256 checksums
+        shell: pwsh
+        run: |
+          $required = @(
+            "dist-windows/release/GTA6-PC-Setup.exe",
+            "dist-windows/release/GTA6-PC-Portable.zip",
+            "dist-windows/release/GTA6-PC-Source.zip",
+            "dist-windows/release/SHA256SUMS.txt"
+          )
+          foreach ($f in $required) {
+            if (-not (Test-Path $f)) { throw "Missing required Windows artifact: $f" }
+            $info = Get-Item $f
+            if ($info.Length -le 0) { throw "Artifact is empty: $f" }
+            Write-Host "OK: $f ($($info.Length) bytes)"
+          }
+          Get-Content dist-windows/release/SHA256SUMS.txt
+
+      - name: 9. Upload workflow build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: GTA6-PC-Windows-x64
+          path: dist-windows/release/*
+          if-no-files-found: error
+
+      - name: 10. Publish GitHub Release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          fail_on_unmatched_files: true
+          files: |
+            dist-windows/release/GTA6-PC-Setup.exe
+            dist-windows/release/GTA6-PC-Portable.zip
+            dist-windows/release/GTA6-PC-Source.zip
+            dist-windows/release/SHA256SUMS.txt

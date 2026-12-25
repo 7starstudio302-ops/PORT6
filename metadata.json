@@ -1,0 +1,6 @@
+{
+  "name": "GTA6-PC",
+  "description": "Open-source Xbox-to-Windows compatibility, shader translation, VRAM management, and PC optimization engineering platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
